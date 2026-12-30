@@ -1,6 +1,6 @@
 {
   "name": "local-ai-workers",
-  "displayName": "Local AI Workers (Claude & DeepSeek)",
+  "displayName": "Building Your Bat Family (Claude & DeepSeek)",
   "description": "Connects Antigravity globally to locally installed Claude Code and DeepSeek Harness CLIs for PM-managed task delegation, parallel opinions, and iterative audit-revise loops.",
   "version": "1.0.0",
   "suggestedPrompts": [

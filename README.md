@@ -1,13 +1,13 @@
-# Antigravity Local AI Workers
+# Building Your Bat Family
 
-Connect **Google Antigravity** as a Project Manager to locally installed **Claude Code CLI** and **DeepSeek Harness CLI (`dsh --profile headless`)** over stdio MCP.
+Inspired by Batman's crew, this plugin puts **Google Antigravity** in the Batman seat (Project Manager, Strategist, and Auditor) coordinating your local **Bat Family** of headless sub-agent workers: **Claude Code CLI** and **DeepSeek Harness CLI (`dsh --profile headless`)** over stdio MCP.
 
 Both worker CLIs run as headless subprocesses on your machine and can be backed by **FreeLLMAPI**, **Ollama**, or any local Anthropic/OpenAI-compatible router without handing API keys to Antigravity.
 
 ## Architecture
 
 ```text
-Antigravity (Project Manager / Auditor)
+Antigravity ("Batman" — Project Manager / Auditor)
   │
   │ stdio JSON-RPC (MCP)
   ▼
@@ -40,8 +40,8 @@ local-ai-workers/server/index.mjs  (zero external dependencies, Node.js ESM)
 ### 1. Clone the repository
 
 ```bash
-git clone https://github.com/MahmoudMElsabi/antigravity-local-ai-workers.git
-cd antigravity-local-ai-workers
+git clone https://github.com/MahmoudMElsabi/building-your-bat-family.git
+cd building-your-bat-family
 ```
 
 ### 2. Install into Antigravity's global plugins directory
