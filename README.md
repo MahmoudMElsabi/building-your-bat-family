@@ -112,16 +112,15 @@ Once loaded, the server registers under `local-ai-workers_workers` with six tool
 | `revise_worker_task` | Resumes a prior `session_id` with structured `audit_feedback` and `acceptance_criteria` | Read-only |
 | `list_worker_sessions` | Reads recent session metadata (no prompts or secrets, 160-char summary only) from `state/sessions.jsonl` | Read-only |
 
-The bundled [`rules/AGENTS.md`](rules/AGENTS.md) and [`skills/local-ai-workers/SKILL.md`](skills/local-ai-workers/SKILL.md) configure Antigravity to operate as Batman — scoping tasks, delegating, auditing every output, and driving iterative improvement loops before anything reaches you.
+The bundled [`rules/AGENTS.md`](rules/AGENTS.md) and [`skills/local-ai-workers/SKILL.md`](skills/local-ai-workers/SKILL.md) configure Antigravity to operate as **CEO / Project Manager / Senior Consultant ("Batman")** — owning the final outcome, offloading routine work to lighter local workers, transferring skill instructions explicitly, and running multi-round audit loops before anything reaches you.
 
 ## The Self-Improvement Loop (How Batman Leads)
 
-1. **Scope & Brief:** Antigravity sets the deliverable, constraints, `cwd`, and checkable acceptance criteria.
-2. **Delegate:** Dispatches work to Claude Code, DeepSeek Harness, or both in parallel (`ask_both`).
-3. **Audit:** Checks every returned draft critically for missing requirements, errors, edge cases, and style violations.
-4. **Revise & Improve:** Calls `revise_worker_task` with an incrementing `round` number, specific `audit_feedback`, and tightened `acceptance_criteria`.
-5. **Cross-Audit (Optional):** Sends Worker A's output to Worker B to catch blind spots, then feeds verified critiques back into the next revision round.
-6. **Deliver:** Stops when zero open defects remain and extra rounds yield diminishing returns, returning the verified final result.
+1. **Model-Aware Delegation:** Antigravity immediately offloads routine or document-heavy tasks that do not need frontier-scale tokens — Word (`.docx`) edits, PDF modifications, reading PDFs/slides/books into structured `.md` instructions, and documentation — to local workers.
+2. **Full Skill & Instruction Transfer:** Because workers do not share Antigravity's plugins or skills, Antigravity packages a structured brief (`Objective`, `Audience & Tone`, `Inlined Skill Rules & Constraints`, `Inputs & cwd`, `Deliverable Format`, `Acceptance Criteria`) into every delegation.
+3. **Never Submit Round 1:** Antigravity never passes a worker's first draft straight to the user. It audits every output critically for missing requirements, factual errors, edge cases, and skill compliance.
+4. **Multi-Iteration Improvement (2–4+ Rounds):** Calls `revise_worker_task` with an incrementing `round` number, specific `audit_feedback`, and tightened `acceptance_criteria`, optionally running a cross-worker audit (`ask_both` / Worker B critiquing Worker A).
+5. **Deliver:** Stops only after at least two rounds, zero open defects remain, and extra iterations yield diminishing returns.
 
 ## Environment Variable Overrides
 

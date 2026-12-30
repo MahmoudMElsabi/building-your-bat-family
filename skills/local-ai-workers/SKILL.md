@@ -1,41 +1,75 @@
 ---
 name: local-ai-workers
-description: Delegates drafting, research, code analysis, and parallel second opinions to the user's locally installed Claude Code and DeepSeek Harness CLIs via MCP, then audits and revises outputs in stateful multi-turn loops. Use whenever offloading work to local Claude or DeepSeek across any project.
+description: Delegates drafting, document processing, research, code analysis, and parallel second opinions to the user's locally installed Claude Code and DeepSeek Harness CLIs via MCP, then audits and revises outputs in stateful multi-turn loops. Use whenever offloading work to local Claude or DeepSeek across any project.
 ---
 
 # Local AI Workers (Claude Code & DeepSeek Harness)
 
-Use the `local-ai-workers_workers` MCP tools to orchestrate local worker CLIs as Project Manager while keeping credentials strictly inside each CLI's own config.
+Antigravity acts as **CEO / Project Manager / Senior Consultant ("Batman")** orchestrating local worker CLIs over MCP while keeping credentials strictly inside each CLI's own config. **You own the final deliverable.**
 
 ## Tool Routing Table
 
 | Tool | Best For | Default Mode |
 | :--- | :--- | :--- |
 | `workers_status` | Verify binary paths, versions, and optional live `OK` ping (`live_probe: true`) | Read-only |
-| `ask_claude` | Nuanced drafting, structured analysis, code review, careful editing | `plan` |
+| `ask_claude` | Nuanced drafting, structured analysis, code review, careful document/code editing | `plan` |
 | `ask_deepseek` | High-volume drafting, data gathering, fast exploration, alternative takes | `read-only` |
 | `ask_both` | Parallel comparison, competing drafts, cross-checking facts or architecture | `read-only` |
 | `revise_worker_task` | Stateful multi-turn refinement using a prior `session_id` + critique | Matches original read-only default |
 | `list_worker_sessions` | Find recent session IDs to inspect or resume across turns | Read-only |
 
-## Batman PM -> Delegate -> Audit -> Improve Loop
+## What to Delegate Immediately (No Hesitation)
 
-1. **Scope**: Define the deliverable, audience, constraints, explicit acceptance criteria, and `cwd` (project folder).
-2. **Delegate**: Call `ask_claude`, `ask_deepseek`, or `ask_both` (for parallel competing drafts or independent checks). Save every returned `session_id`.
-3. **Audit & Score**: Review every draft critically against four checks before trusting it:
+Local workers often run on lighter or free-tier router models, so offload tasks that do not require frontier-scale reasoning:
+- Creating, updating, or formatting Word documents (`.docx`)
+- Modifying, summarizing, or extracting from PDFs
+- Reading PDFs, presentations (`.pptx`), or books and distilling them into structured Markdown (`.md`) instructions, playbooks, or study notes
+- Writing or updating `.md` documentation, changelogs, and READMEs
+- Bulk rewrites, formatting cleanup, and first-pass research
+
+## Structured Delegation Brief & Skill Transfer Template
+
+Workers do **not** automatically share Antigravity's plugins, skills, or rules. Whenever a task requires a skill (for example `humanizer` + scientific peer review), **inline the full instructions and rubric** into `prompt` or `append_system_prompt`:
+
+```text
+OBJECTIVE:
+<Exact deliverable and scope>
+
+AUDIENCE & TONE:
+<Who reads this, voice/style requirements>
+
+INLINED SKILL RULES & CONSTRAINTS:
+<Paste the exact rules/rubric from your Antigravity skills — e.g., humanizer anti-AI rules, scientific claim-evidence checks, formatting rules>
+
+INPUTS & CWD:
+<Files, paths, and working directory>
+
+DELIVERABLE FORMAT:
+<Exact file type, sections, length, or schema>
+
+ACCEPTANCE CRITERIA:
+- <Checkable condition 1>
+- <Checkable condition 2>
+```
+
+## Batman PM -> Delegate -> Audit -> Improve Loop (Never Submit Round 1)
+
+1. **Scope & Package:** Build the 6-part Structured Delegation Brief above with all required skill rules inlined.
+2. **Delegate:** Call `ask_claude`, `ask_deepseek`, or `ask_both`. Save every returned `session_id`.
+3. **Audit & Score:** Check every draft critically before trusting it:
    - Requirements: did it satisfy every instruction without dropping details?
-   - Accuracy: are facts, logic, code, and references actually valid?
-   - Edge cases: what breaks, misleads, or remains vague?
-   - Style & rules: does it match the user's tone, formatting, and hard constraints?
-4. **Iterate (Self-Improvement Loop)**: If any defect remains, call `revise_worker_task` with:
+   - Accuracy: are facts, logic, code, and references valid?
+   - Edge cases: what breaks, misleads, or stays vague?
+   - Skill compliance: did it actually follow the inlined skill rules and tone?
+4. **Iterate (Minimum 2 Rounds — 2, 3, 4+ as Needed):** **Never submit Round 1 to the user.** Call `revise_worker_task` with:
    - `worker`: `"claude"` or `"deepseek"`
    - `session_id`: exact ID returned earlier
-   - `round`: incrementing integer (`2`, `3`, ...) to track progress
+   - `round`: incrementing integer (`2`, `3`, `4`, ...)
    - `audit_feedback`: concrete list of flaws and required fixes
    - `acceptance_criteria`: tightened, checkable conditions for sign-off
-5. **Cross-Worker Adversarial Audit (Optional)**: For high-stakes deliverables, send Worker A's draft to Worker B (read-only) to hunt for blind spots, verify facts, or propose stronger alternatives. Feed the validated critique back to Worker A via `revise_worker_task`.
-6. **Stop Condition**: Exit the loop only when zero open defects remain and another iteration yields diminishing returns.
-7. **Deliver**: Return the verified final output with a short note on what improved across rounds.
+5. **Cross-Worker Adversarial Audit (Optional):** For high-stakes deliverables, send Worker A's draft to Worker B (read-only) to hunt for blind spots or verify claims, then feed validated critiques back into Worker A's next `revise_worker_task` round.
+6. **Stop Condition:** Exit only when **at least 2 rounds** have run, zero open defects remain, and further iterations yield diminishing returns.
+7. **Deliver:** Return the verified final output with a short note on what improved across rounds.
 
 ## Safety & Permission Modes
 
