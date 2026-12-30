@@ -2,7 +2,7 @@
 
 Inspired by Batman's crew, this plugin puts **Google Antigravity** in the Batman seat (Project Manager, Strategist, and Auditor) coordinating your local **Bat Family** of headless sub-agent workers: **Claude Code CLI** and **DeepSeek Harness CLI (`dsh --profile headless`)** over stdio MCP.
 
-Both worker CLIs run as headless subprocesses on your machine and can be backed by **FreeLLMAPI**, **Ollama**, or any local Anthropic/OpenAI-compatible router without handing API keys to Antigravity.
+Both worker CLIs run as headless subprocesses on your machine **however they are built or configured** — FreeLLMAPI, Ollama, custom local proxies, OAuth login, or direct provider keys — without handing credentials to Antigravity.
 
 ## Architecture
 
@@ -112,7 +112,16 @@ Once loaded, the server registers under `local-ai-workers_workers` with six tool
 | `revise_worker_task` | Resumes a prior `session_id` with structured `audit_feedback` and `acceptance_criteria` | Read-only |
 | `list_worker_sessions` | Reads recent session metadata (no prompts or secrets, 160-char summary only) from `state/sessions.jsonl` | Read-only |
 
-The bundled [`rules/AGENTS.md`](rules/AGENTS.md) and [`skills/local-ai-workers/SKILL.md`](skills/local-ai-workers/SKILL.md) teach Antigravity to operate as a Project Manager: scope the task, delegate, audit the draft, and run 1–3 revision rounds before returning final output.
+The bundled [`rules/AGENTS.md`](rules/AGENTS.md) and [`skills/local-ai-workers/SKILL.md`](skills/local-ai-workers/SKILL.md) configure Antigravity to operate as Batman — scoping tasks, delegating, auditing every output, and driving iterative improvement loops before anything reaches you.
+
+## The Self-Improvement Loop (How Batman Leads)
+
+1. **Scope & Brief:** Antigravity sets the deliverable, constraints, `cwd`, and checkable acceptance criteria.
+2. **Delegate:** Dispatches work to Claude Code, DeepSeek Harness, or both in parallel (`ask_both`).
+3. **Audit:** Checks every returned draft critically for missing requirements, errors, edge cases, and style violations.
+4. **Revise & Improve:** Calls `revise_worker_task` with an incrementing `round` number, specific `audit_feedback`, and tightened `acceptance_criteria`.
+5. **Cross-Audit (Optional):** Sends Worker A's output to Worker B to catch blind spots, then feeds verified critiques back into the next revision round.
+6. **Deliver:** Stops when zero open defects remain and extra rounds yield diminishing returns, returning the verified final result.
 
 ## Environment Variable Overrides
 
@@ -125,6 +134,7 @@ All auto-discovery defaults can be overridden via environment variables:
 | `DSH_EXE_PATH` | Explicit path to `DeepSeek Harness.exe` (paired with `DSH_CLI_JS_PATH`) |
 | `DSH_CLI_JS_PATH` | Explicit path to DeepSeek Harness `cli.js` |
 | `DSH_MODEL_PROVIDER` | Provider name used when overriding DeepSeek models at runtime via `--patch` (default: `freellmapi`) |
+| `DSH_PROFILE` | DeepSeek Harness profile passed to `--profile` (default: `headless`) |
 
 ## Verification
 

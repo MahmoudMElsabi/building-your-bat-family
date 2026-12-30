@@ -18,21 +18,24 @@ Use the `local-ai-workers_workers` MCP tools to orchestrate local worker CLIs as
 | `revise_worker_task` | Stateful multi-turn refinement using a prior `session_id` + critique | Matches original read-only default |
 | `list_worker_sessions` | Find recent session IDs to inspect or resume across turns | Read-only |
 
-## PM -> Draft -> Audit -> Revise Loop
+## Batman PM -> Delegate -> Audit -> Improve Loop
 
-1. **Scope**: Define the deliverable, target audience, constraints, and `cwd` (project folder) clearly.
-2. **Delegate**: Call `ask_claude`, `ask_deepseek`, or `ask_both`. Capture the returned `session_id`.
-3. **Audit**: Check the draft critically for:
-   - Missing requirements or unverified claims.
-   - Tone, clarity, and adherence to user rules.
-   - Concrete edge cases, formatting, or schema errors.
-4. **Revise**: If defects exist, call `revise_worker_task` with:
+1. **Scope**: Define the deliverable, audience, constraints, explicit acceptance criteria, and `cwd` (project folder).
+2. **Delegate**: Call `ask_claude`, `ask_deepseek`, or `ask_both` (for parallel competing drafts or independent checks). Save every returned `session_id`.
+3. **Audit & Score**: Review every draft critically against four checks before trusting it:
+   - Requirements: did it satisfy every instruction without dropping details?
+   - Accuracy: are facts, logic, code, and references actually valid?
+   - Edge cases: what breaks, misleads, or remains vague?
+   - Style & rules: does it match the user's tone, formatting, and hard constraints?
+4. **Iterate (Self-Improvement Loop)**: If any defect remains, call `revise_worker_task` with:
    - `worker`: `"claude"` or `"deepseek"`
    - `session_id`: exact ID returned earlier
+   - `round`: incrementing integer (`2`, `3`, ...) to track progress
    - `audit_feedback`: concrete list of flaws and required fixes
-   - `acceptance_criteria`: checkable conditions for sign-off
-   Repeat 1–3 rounds until the deliverable passes.
-5. **Deliver**: Return the verified final output (and note which worker/rounds produced it when helpful).
+   - `acceptance_criteria`: tightened, checkable conditions for sign-off
+5. **Cross-Worker Adversarial Audit (Optional)**: For high-stakes deliverables, send Worker A's draft to Worker B (read-only) to hunt for blind spots, verify facts, or propose stronger alternatives. Feed the validated critique back to Worker A via `revise_worker_task`.
+6. **Stop Condition**: Exit the loop only when zero open defects remain and another iteration yields diminishing returns.
+7. **Deliver**: Return the verified final output with a short note on what improved across rounds.
 
 ## Safety & Permission Modes
 

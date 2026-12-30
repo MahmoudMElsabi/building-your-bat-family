@@ -154,6 +154,20 @@ function resolveClaudeBinary() {
     }
   }
 
+  if (process.platform !== "win32") {
+    const unixCandidates = [
+      path.join(os.homedir(), ".local", "bin", "claude"),
+      "/opt/homebrew/bin/claude",
+      "/usr/local/bin/claude",
+    ];
+    for (const candidate of unixCandidates) {
+      if (isFile(candidate)) {
+        return { command: candidate, source: "unix-fallback" };
+      }
+    }
+    return null;
+  }
+
   const localAppData = process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local");
   const roots = [
     path.join(localAppData, "Claude-3p", "claude-code"),
@@ -681,6 +695,7 @@ async function runClaude(params) {
       permission_mode: permissionMode,
       ok: response.ok,
       duration_ms: response.duration_ms,
+      ...(typeof params.round === "number" ? { round: params.round } : {}),
       task_summary: summarizeTask(prompt),
     });
   }
@@ -733,9 +748,10 @@ async function runDeepSeek(params) {
       ? ["--expose-internals", resolved.cliJs]
       : [];
 
+  const dshProfile = process.env.DSH_PROFILE || "headless";
   baseArgs.push(
     "--profile",
-    "headless",
+    dshProfile,
     "--json",
     "--permission-mode",
     permissionMode,
@@ -815,7 +831,7 @@ async function runDeepSeek(params) {
       worker: "deepseek",
       session_id: parsed.sessionId ?? params.session_id ?? null,
       result: resultText,
-      model: params.model || "default (profile: headless)",
+      model: params.model || `default (profile: ${dshProfile})`,
       permission_mode: permissionMode,
       approval_policy: approvalPolicy,
       duration_ms: proc.durationMs,
@@ -845,6 +861,7 @@ async function runDeepSeek(params) {
         permission_mode: permissionMode,
         ok: response.ok,
         duration_ms: response.duration_ms,
+        ...(typeof params.round === "number" ? { round: params.round } : {}),
         task_summary: summarizeTask(prompt),
       });
     }
@@ -1009,7 +1026,14 @@ async function handleAskBoth(args = {}) {
 }
 
 async function handleReviseWorkerTask(args = {}) {
-  const { worker, session_id: sessionId, audit_feedback: auditFeedback, acceptance_criteria: criteria } = args;
+  const {
+    worker,
+    session_id: sessionId,
+    audit_feedback: auditFeedback,
+    acceptance_criteria: criteria,
+    round: rawRound,
+    include_desktop_skills: includeDesktopSkills,
+  } = args;
   if (worker !== "claude" && worker !== "deepseek") {
     return { ok: false, error: 'worker must be "claude" or "deepseek".' };
   }
@@ -1020,8 +1044,17 @@ async function handleReviseWorkerTask(args = {}) {
     return { ok: false, error: "audit_feedback must be a non-empty string." };
   }
 
+  let round;
+  if (rawRound !== undefined && rawRound !== null) {
+    if (typeof rawRound !== "number" || !Number.isInteger(rawRound) || rawRound < 1) {
+      return { ok: false, error: "round must be a positive integer (>= 1)." };
+    }
+    round = rawRound;
+  }
+  const roundLabel = round !== undefined ? ` (Round ${round})` : "";
+
   const lines = [
-    "PM AUDIT REVISION REQUEST",
+    `PM AUDIT & SELF-IMPROVEMENT LOOP${roundLabel}`,
     "",
     "Review your previous output in this session and produce a complete revised version addressing every point below.",
     "",
@@ -1049,6 +1082,8 @@ async function handleReviseWorkerTask(args = {}) {
       cwd: args.cwd,
       session_id: sessionId,
       permission_mode: args.permission_mode ?? "plan",
+      include_desktop_skills: includeDesktopSkills,
+      round,
       timeout_seconds: args.timeout_seconds,
     });
   }
@@ -1059,6 +1094,7 @@ async function handleReviseWorkerTask(args = {}) {
     session_id: sessionId,
     permission_mode: args.permission_mode ?? "read-only",
     approval_policy: "never",
+    round,
     timeout_seconds: args.timeout_seconds,
   });
 }
@@ -1133,7 +1169,7 @@ const TOOLS = [
           enum: ["ask", "never"],
           description: 'Defaults to "never" for non-interactive headless runs.',
         },
-        model: { type: "string", description: "Optional model override for the freellmapi provider via temporary --patch." },
+        model: { type: "string", description: "Optional model override via temporary --patch (uses DSH_MODEL_PROVIDER, default: freellmapi)." },
         add_dirs: { type: "array", items: { type: "string" }, description: "Extra directories writable under workspace-write." },
         timeout_seconds: { type: "number", description: "Timeout in seconds (10-1800, default 300)." },
       },
@@ -1183,6 +1219,11 @@ const TOOLS = [
         },
         cwd: { type: "string", description: "Working directory (match original session cwd when relevant)." },
         permission_mode: { type: "string", description: 'Defaults to "plan" (claude) or "read-only" (deepseek).' },
+        round: { type: "integer", minimum: 1, description: "Optional iteration number (1, 2, 3...) logged in session history and included in the revision header." },
+        include_desktop_skills: {
+          type: "boolean",
+          description: "Claude only. Defaults to true. Automatically attaches Claude Desktop's local skills plugin via --plugin-dir.",
+        },
         timeout_seconds: { type: "number", description: "Timeout in seconds (10-1800, default 300)." },
       },
       additionalProperties: false,

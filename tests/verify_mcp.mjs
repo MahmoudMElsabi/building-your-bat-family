@@ -158,6 +158,7 @@ async function main() {
       console.log("5) ask_claude...");
       claudeRes = await client.callTool("ask_claude", {
         prompt: "Reply with exactly: MCP_CLAUDE_PASS",
+        timeout_seconds: 60,
       });
       assert.equal(claudeRes.isError, false, `ask_claude error: ${JSON.stringify(claudeRes.data)}`);
       assert.ok(claudeRes.data.session_id, "ask_claude missing session_id");
@@ -171,6 +172,7 @@ async function main() {
       console.log("6) ask_deepseek...");
       dshRes = await client.callTool("ask_deepseek", {
         prompt: "Reply with exactly: MCP_DSH_PASS",
+        timeout_seconds: 60,
       });
       assert.equal(dshRes.isError, false, `ask_deepseek error: ${JSON.stringify(dshRes.data)}`);
       assert.ok(dshRes.data.session_id, "ask_deepseek missing session_id");
@@ -188,8 +190,10 @@ async function main() {
           .callTool("revise_worker_task", {
             worker: "claude",
             session_id: claudeRes.data.session_id,
+            round: 2,
             audit_feedback: "Append _REVISED to the exact token you replied with previously.",
             acceptance_criteria: ["Reply with only the updated token"],
+            timeout_seconds: 60,
           })
           .then((res) => {
             assert.equal(res.isError, false, `revise claude failed: ${JSON.stringify(res.data)}`);
@@ -204,8 +208,10 @@ async function main() {
           .callTool("revise_worker_task", {
             worker: "deepseek",
             session_id: dshRes.data.session_id,
+            round: 2,
             audit_feedback: "Append _REVISED to the exact token you replied with previously.",
             acceptance_criteria: ["Reply with only the updated token"],
+            timeout_seconds: 60,
           })
           .then((res) => {
             assert.equal(res.isError, false, `revise deepseek failed: ${JSON.stringify(res.data)}`);
@@ -221,6 +227,7 @@ async function main() {
       console.log("8) ask_both (parallel)...");
       const both = await client.callTool("ask_both", {
         prompt: "Reply with exactly: BOTH_OK",
+        timeout_seconds: 60,
       });
       assert.equal(both.isError, false, `ask_both failed: ${JSON.stringify(both.data)}`);
       assert.equal(both.data.all_ok, true, `ask_both not all_ok: ${JSON.stringify(both.data)}`);
