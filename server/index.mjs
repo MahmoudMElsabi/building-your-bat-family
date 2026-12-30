@@ -31,11 +31,18 @@ const MAX_TIMEOUT_SECONDS = 1800;
 const MAX_STDERR_CHARS = 4000;
 
 const CLAUDE_ALLOWED_MODES = new Set(["plan", "acceptEdits", "dontAsk", "default"]);
-const DSH_ALLOWED_MODES = new Set(["read-only", "workspace-write", "danger-full-access"]);
+const ALLOW_DANGEROUS_DSH = process.env.DSH_ALLOW_DANGEROUS_ACCESS === "1";
+const DSH_ALLOWED_MODES = new Set(
+  ALLOW_DANGEROUS_DSH
+    ? ["read-only", "workspace-write", "danger-full-access"]
+    : ["read-only", "workspace-write"]
+);
 const DSH_ALLOWED_APPROVALS = new Set(["ask", "never"]);
 const CLAUDE_ALLOWED_EFFORTS = new Set(["low", "medium", "high", "xhigh", "max"]);
 const MODEL_PATTERN = /^[A-Za-z0-9._:/-]+$/;
 const SESSION_ID_PATTERN = /^[A-Za-z0-9._-]+$/;
+const SAFE_IDENTIFIER_PATTERN = /^[A-Za-z0-9._-]+$/;
+const CMD_UNSAFE_PATTERN = /[\0\r\n&|<>^%!"'`]/;
 
 function logErr(msg) {
   process.stderr.write(`[local-ai-workers] ${msg}\n`);
@@ -132,12 +139,54 @@ function validateStringArray(val, fieldName) {
   return val.map((x) => x.trim());
 }
 
+function validateDirArray(val, fieldName) {
+  const rawDirs = validateStringArray(val, fieldName);
+  return rawDirs.map((dir) => {
+    if (/[\0\r\n]/.test(dir)) {
+      throw new Error(`${fieldName} entries must not contain control characters.`);
+    }
+    const resolved = path.resolve(dir);
+    if (!isDir(resolved)) {
+      throw new Error(`${fieldName} directory does not exist or is not a directory: ${resolved}`);
+    }
+    return resolved;
+  });
+}
+
+function resolveWindowsCmdShim(cmdPath) {
+  if (process.platform !== "win32" || !cmdPath || !cmdPath.toLowerCase().endsWith(".cmd")) {
+    return null;
+  }
+  try {
+    const fd = fs.openSync(cmdPath, "r");
+    let content = "";
+    try {
+      const buf = Buffer.alloc(4096);
+      const bytesRead = fs.readSync(fd, buf, 0, buf.length, 0);
+      content = buf.toString("utf8", 0, bytesRead);
+    } finally {
+      fs.closeSync(fd);
+    }
+    const match = content.match(/%(?:~)?dp0%[\\/]([^\s"']+\.(?:m|c)?js)/i);
+    if (!match) return null;
+    const scriptPath = path.resolve(path.dirname(cmdPath), match[1]);
+    if (isFile(scriptPath)) {
+      return { mode: "node-script", command: process.execPath, scriptPath };
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
 /**
  * Dynamically locates the Claude Code CLI executable.
  * Priority: CLAUDE_CLI_PATH -> non-WindowsApps PATH entry -> newest semver under Claude Desktop dirs.
  */
 function resolveClaudeBinary() {
   if (process.env.CLAUDE_CLI_PATH && isFile(process.env.CLAUDE_CLI_PATH)) {
+    const shim = resolveWindowsCmdShim(process.env.CLAUDE_CLI_PATH);
+    if (shim) return { ...shim, source: "env:CLAUDE_CLI_PATH" };
     return { command: process.env.CLAUDE_CLI_PATH, source: "env:CLAUDE_CLI_PATH" };
   }
 
@@ -149,6 +198,8 @@ function resolveClaudeBinary() {
     for (const name of candidates) {
       const candidate = path.join(dir, name);
       if (isFile(candidate)) {
+        const shim = resolveWindowsCmdShim(candidate);
+        if (shim) return { ...shim, source: "PATH" };
         return { command: candidate, source: "PATH" };
       }
     }
@@ -341,6 +392,8 @@ function resolveDeepSeekHarness() {
 
   const defaultCmd = path.join(installRoot, "resources", "runtime", "cli", "bin", "dsh.cmd");
   if (isFile(defaultCmd)) {
+    const shim = resolveWindowsCmdShim(defaultCmd);
+    if (shim) return { ...shim, source: "dsh-runtime-cmd" };
     return { mode: "cmd", command: defaultCmd, source: "dsh-runtime-cmd" };
   }
 
@@ -351,6 +404,8 @@ function resolveDeepSeekHarness() {
     for (const name of candidates) {
       const candidate = path.join(dir, name);
       if (isFile(candidate)) {
+        const shim = resolveWindowsCmdShim(candidate);
+        if (shim) return { ...shim, source: "PATH" };
         return { mode: name.endsWith(".cmd") ? "cmd" : "bin", command: candidate, source: "PATH" };
       }
     }
@@ -397,6 +452,23 @@ function runProcess({ command, args, cwd, env, stdinText, timeoutMs, useShell = 
       settled = true;
       resolve({ ...result, durationMs: Date.now() - start });
     };
+
+    if (useShell) {
+      if (
+        CMD_UNSAFE_PATTERN.test(String(command || "")) ||
+        args.some((a) => CMD_UNSAFE_PATTERN.test(String(a ?? "")))
+      ) {
+        finish({
+          exitCode: -1,
+          stdout: "",
+          stderr: "",
+          timedOut: false,
+          spawnError:
+            "Refused to invoke Windows .cmd wrapper with shell metacharacters. Set CLAUDE_CLI_PATH or DSH_EXE_PATH/DSH_CLI_JS_PATH to a native binary or Node script.",
+        });
+        return;
+      }
+    }
 
     let child;
     try {
@@ -566,22 +638,6 @@ async function runClaude(params) {
     return { ok: false, worker: "claude", error: "prompt must be a non-empty string." };
   }
 
-  const resolved = resolveClaudeBinary();
-  if (!resolved) {
-    return {
-      ok: false,
-      worker: "claude",
-      error: "Claude Code CLI binary not found. Set CLAUDE_CLI_PATH or install Claude Code.",
-    };
-  }
-
-  let cwd;
-  try {
-    cwd = resolveEffectiveCwd(params.cwd);
-  } catch (err) {
-    return { ok: false, worker: "claude", error: err.message };
-  }
-
   const permissionMode = params.permission_mode ?? "plan";
   if (!CLAUDE_ALLOWED_MODES.has(permissionMode)) {
     return {
@@ -591,23 +647,16 @@ async function runClaude(params) {
     };
   }
 
-  const args = ["-p", "--output-format", "json", "--permission-prompts", "none"];
-  if (permissionMode !== "default") {
-    args.push("--permission-mode", permissionMode);
-  }
-
   if (params.session_id) {
     if (typeof params.session_id !== "string" || !SESSION_ID_PATTERN.test(params.session_id)) {
       return { ok: false, worker: "claude", error: "Invalid session_id format." };
     }
-    args.push("--resume", params.session_id);
   }
 
   if (params.model) {
     if (typeof params.model !== "string" || !MODEL_PATTERN.test(params.model)) {
       return { ok: false, worker: "claude", error: "Invalid model identifier." };
     }
-    args.push("--model", params.model);
   }
 
   if (params.effort) {
@@ -618,21 +667,53 @@ async function runClaude(params) {
         error: `Invalid effort "${params.effort}". Allowed: ${Array.from(CLAUDE_ALLOWED_EFFORTS).join(", ")}.`,
       };
     }
-    args.push("--effort", params.effort);
   }
 
   if (params.append_system_prompt) {
     if (typeof params.append_system_prompt !== "string") {
       return { ok: false, worker: "claude", error: "append_system_prompt must be a string." };
     }
-    args.push("--append-system-prompt", params.append_system_prompt);
   }
 
   let addDirs;
   try {
-    addDirs = validateStringArray(params.add_dirs, "add_dirs");
+    addDirs = validateDirArray(params.add_dirs, "add_dirs");
   } catch (err) {
     return { ok: false, worker: "claude", error: err.message };
+  }
+
+  let cwd;
+  try {
+    cwd = resolveEffectiveCwd(params.cwd);
+  } catch (err) {
+    return { ok: false, worker: "claude", error: err.message };
+  }
+
+  const resolved = resolveClaudeBinary();
+  if (!resolved) {
+    return {
+      ok: false,
+      worker: "claude",
+      error: "Claude Code CLI binary not found. Set CLAUDE_CLI_PATH or install Claude Code.",
+    };
+  }
+
+  const args = resolved.mode === "node-script" ? [resolved.scriptPath] : [];
+  args.push("-p", "--output-format", "json", "--permission-prompts", "none");
+  if (permissionMode !== "default") {
+    args.push("--permission-mode", permissionMode);
+  }
+  if (params.session_id) {
+    args.push("--resume", params.session_id);
+  }
+  if (params.model) {
+    args.push("--model", params.model);
+  }
+  if (params.effort) {
+    args.push("--effort", params.effort);
+  }
+  if (params.append_system_prompt) {
+    args.push("--append-system-prompt", params.append_system_prompt);
   }
   for (const dir of addDirs) {
     args.push("--add-dir", dir);
@@ -656,7 +737,10 @@ async function runClaude(params) {
     env: process.env,
     stdinText: prompt,
     timeoutMs,
-    useShell: process.platform === "win32" && resolved.command.toLowerCase().endsWith(".cmd"),
+    useShell:
+      process.platform === "win32" &&
+      resolved.mode !== "node-script" &&
+      resolved.command.toLowerCase().endsWith(".cmd"),
   });
 
   const { parsed, isJson } = parseClaudeOutput(proc.stdout);
@@ -709,22 +793,6 @@ async function runDeepSeek(params) {
     return { ok: false, worker: "deepseek", error: "prompt must be a non-empty string." };
   }
 
-  const resolved = resolveDeepSeekHarness();
-  if (!resolved) {
-    return {
-      ok: false,
-      worker: "deepseek",
-      error: "DeepSeek Harness CLI not found. Set DSH_EXE_PATH/DSH_CLI_JS_PATH or install DeepSeek Harness.",
-    };
-  }
-
-  let cwd;
-  try {
-    cwd = resolveEffectiveCwd(params.cwd);
-  } catch (err) {
-    return { ok: false, worker: "deepseek", error: err.message };
-  }
-
   const permissionMode = params.permission_mode ?? "read-only";
   if (!DSH_ALLOWED_MODES.has(permissionMode)) {
     return {
@@ -743,12 +811,58 @@ async function runDeepSeek(params) {
     };
   }
 
+  const dshProfile = process.env.DSH_PROFILE || "headless";
+  if (!SAFE_IDENTIFIER_PATTERN.test(dshProfile)) {
+    return { ok: false, worker: "deepseek", error: "Invalid DSH_PROFILE identifier." };
+  }
+
+  const dshProvider = process.env.DSH_MODEL_PROVIDER || "freellmapi";
+  if (!SAFE_IDENTIFIER_PATTERN.test(dshProvider)) {
+    return { ok: false, worker: "deepseek", error: "Invalid DSH_MODEL_PROVIDER identifier." };
+  }
+
+  if (params.session_id) {
+    if (typeof params.session_id !== "string" || !SESSION_ID_PATTERN.test(params.session_id)) {
+      return { ok: false, worker: "deepseek", error: "Invalid session_id format." };
+    }
+  }
+
+  if (params.model) {
+    if (typeof params.model !== "string" || !MODEL_PATTERN.test(params.model)) {
+      return { ok: false, worker: "deepseek", error: "Invalid model identifier." };
+    }
+  }
+
+  let addDirs;
+  try {
+    addDirs = validateDirArray(params.add_dirs, "add_dirs");
+  } catch (err) {
+    return { ok: false, worker: "deepseek", error: err.message };
+  }
+
+  let cwd;
+  try {
+    cwd = resolveEffectiveCwd(params.cwd);
+  } catch (err) {
+    return { ok: false, worker: "deepseek", error: err.message };
+  }
+
+  const resolved = resolveDeepSeekHarness();
+  if (!resolved) {
+    return {
+      ok: false,
+      worker: "deepseek",
+      error: "DeepSeek Harness CLI not found. Set DSH_EXE_PATH/DSH_CLI_JS_PATH or install DeepSeek Harness.",
+    };
+  }
+
   const baseArgs =
     resolved.mode === "electron-node"
       ? ["--expose-internals", resolved.cliJs]
-      : [];
+      : resolved.mode === "node-script"
+        ? [resolved.scriptPath]
+        : [];
 
-  const dshProfile = process.env.DSH_PROFILE || "headless";
   baseArgs.push(
     "--profile",
     dshProfile,
@@ -760,18 +874,9 @@ async function runDeepSeek(params) {
   );
 
   if (params.session_id) {
-    if (typeof params.session_id !== "string" || !SESSION_ID_PATTERN.test(params.session_id)) {
-      return { ok: false, worker: "deepseek", error: "Invalid session_id format." };
-    }
     baseArgs.push("--session-id", params.session_id);
   }
 
-  let addDirs;
-  try {
-    addDirs = validateStringArray(params.add_dirs, "add_dirs");
-  } catch (err) {
-    return { ok: false, worker: "deepseek", error: err.message };
-  }
   for (const dir of addDirs) {
     baseArgs.push("--add-dir", dir);
   }
@@ -779,16 +884,13 @@ async function runDeepSeek(params) {
   let tempPatchPath = null;
   try {
     if (params.model) {
-      if (typeof params.model !== "string" || !MODEL_PATTERN.test(params.model)) {
-        return { ok: false, worker: "deepseek", error: "Invalid model identifier." };
-      }
       const tmpName = `dsh-model-${Date.now()}-${Math.random().toString(16).slice(2)}.patch.yml`;
       tempPatchPath = path.join(os.tmpdir(), tmpName);
       const patchYaml = [
         "- id: agent-default-model",
         '  name: "@deepseek-ai/dsh-agent-default-model"',
         "  config:",
-        `    provider: ${JSON.stringify(process.env.DSH_MODEL_PROVIDER || "freellmapi")}`,
+        `    provider: ${JSON.stringify(dshProvider)}`,
         `    model: ${JSON.stringify(params.model)}`,
         "",
       ].join("\n");
@@ -877,18 +979,27 @@ async function runDeepSeek(params) {
 async function getWorkerVersion(worker, resolved) {
   if (!resolved) return null;
   if (worker === "claude") {
+    const args = resolved.mode === "node-script" ? [resolved.scriptPath, "--version"] : ["--version"];
     const res = await runProcess({
       command: resolved.command,
-      args: ["--version"],
+      args,
       cwd: os.homedir(),
       env: process.env,
       stdinText: "",
       timeoutMs: 10000,
-      useShell: process.platform === "win32" && resolved.command.toLowerCase().endsWith(".cmd"),
+      useShell:
+        process.platform === "win32" &&
+        resolved.mode !== "node-script" &&
+        resolved.command.toLowerCase().endsWith(".cmd"),
     });
     return res.exitCode === 0 ? res.stdout.trim().split(/\r?\n/)[0] : resolved.detectedVersion ?? null;
   }
-  const args = resolved.mode === "electron-node" ? ["--expose-internals", resolved.cliJs, "--version"] : ["--version"];
+  const args =
+    resolved.mode === "electron-node"
+      ? ["--expose-internals", resolved.cliJs, "--version"]
+      : resolved.mode === "node-script"
+        ? [resolved.scriptPath, "--version"]
+        : ["--version"];
   const env = resolved.mode === "electron-node" ? { ...process.env, ELECTRON_RUN_AS_NODE: "1" } : process.env;
   const res = await runProcess({
     command: resolved.command,
@@ -1161,8 +1272,8 @@ const TOOLS = [
         session_id: { type: "string", description: "Existing DeepSeek Harness sessionId to resume." },
         permission_mode: {
           type: "string",
-          enum: ["read-only", "workspace-write", "danger-full-access"],
-          description: 'Defaults to "read-only". Use "workspace-write" only when file edits are explicitly required.',
+          enum: Array.from(DSH_ALLOWED_MODES),
+          description: 'Defaults to "read-only". Use "workspace-write" only when file edits are explicitly required. ("danger-full-access" is disabled unless DSH_ALLOW_DANGEROUS_ACCESS=1.)',
         },
         approval_policy: {
           type: "string",

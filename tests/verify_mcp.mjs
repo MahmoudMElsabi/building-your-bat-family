@@ -17,10 +17,11 @@ const SERVER_PATH = path.resolve(__dirname, "..", "server", "index.mjs");
 const OFFLINE = process.argv.includes("--offline");
 
 class McpClient {
-  constructor(serverPath) {
+  constructor(serverPath, env = process.env) {
     this.child = spawn(process.execPath, [serverPath], {
       stdio: ["pipe", "pipe", "pipe"],
       windowsHide: true,
+      env,
     });
     this.nextId = 1;
     this.pending = new Map();
@@ -139,6 +140,42 @@ async function main() {
     assert.equal(sessions.data.ok, true);
     assert.ok(Array.isArray(sessions.data.sessions));
     console.log("   OK: logged count =", sessions.data.count);
+
+    console.log("4b) security guards (offline)...");
+    const dangerRes = await client.callTool("ask_deepseek", {
+      prompt: "hi",
+      permission_mode: "danger-full-access",
+    });
+    assert.equal(dangerRes.isError, true, "danger-full-access should be rejected by default");
+    assert.match(dangerRes.data.error, /Invalid permission_mode/i);
+
+    const missingDirRes = await client.callTool("ask_claude", {
+      prompt: "hi",
+      add_dirs: ["/__definitely_missing_dir_xyz__"],
+    });
+    assert.equal(missingDirRes.isError, true, "nonexistent add_dirs should be rejected");
+
+    const badSessionRes = await client.callTool("ask_claude", {
+      prompt: "hi",
+      session_id: "bad;whoami",
+    });
+    assert.equal(badSessionRes.isError, true, "invalid session_id should be rejected");
+    assert.match(badSessionRes.data.error, /Invalid session_id format/i);
+
+    const badProfileClient = new McpClient(SERVER_PATH, { ...process.env, DSH_PROFILE: "bad&whoami" });
+    try {
+      await badProfileClient.request("initialize", {
+        protocolVersion: "2024-11-05",
+        capabilities: {},
+        clientInfo: { name: "verify_mcp_sec", version: "1.0.0" },
+      });
+      const badProfileRes = await badProfileClient.callTool("ask_deepseek", { prompt: "hi" });
+      assert.equal(badProfileRes.isError, true, "invalid DSH_PROFILE should be rejected");
+      assert.match(badProfileRes.data.error, /Invalid DSH_PROFILE/i);
+    } finally {
+      badProfileClient.close();
+    }
+    console.log("   OK: danger-full-access blocked, add_dirs validated, session_id validated, DSH_PROFILE validated");
 
     if (OFFLINE) {
       console.log("\nOFFLINE CHECKS PASSED");

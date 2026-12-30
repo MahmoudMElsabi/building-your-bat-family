@@ -134,6 +134,7 @@ All auto-discovery defaults can be overridden via environment variables:
 | `DSH_CLI_JS_PATH` | Explicit path to DeepSeek Harness `cli.js` |
 | `DSH_MODEL_PROVIDER` | Provider name used when overriding DeepSeek models at runtime via `--patch` (default: `freellmapi`) |
 | `DSH_PROFILE` | DeepSeek Harness profile passed to `--profile` (default: `headless`) |
+| `DSH_ALLOW_DANGEROUS_ACCESS` | Set to `1` to explicitly enable DeepSeek `danger-full-access` mode (disabled by default) |
 
 ## Verification
 

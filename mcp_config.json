@@ -1,6 +1,7 @@
 {
   "mcpServers": {
     "workers": {
+      "description": "Stdio MCP bridge to locally installed Claude Code and DeepSeek Harness CLIs (read-only by default, zero credential sharing).",
       "command": "node",
       "args": [
         "server/index.mjs"
