@@ -1,0 +1,14 @@
+# Runtime state and logs
+state/
+*.jsonl
+
+# Secrets and local environment files
+.env
+.env.*
+!.env.example
+
+# Backups and OS metadata
+*.bak
+node_modules/
+.DS_Store
+Thumbs.db

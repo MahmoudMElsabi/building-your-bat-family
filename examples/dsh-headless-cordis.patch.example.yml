@@ -1,0 +1,16 @@
+# Copy or adapt into ~/.dsh/profiles/headless/cordis.patch.yml
+# Keep API keys inside ~/.dsh/.env (never inside this repo or Antigravity configs).
+
+- id: agent-default-model
+  name: "@deepseek-ai/dsh-agent-default-model"
+  config:
+    # Matches your configured provider name (override at runtime with DSH_MODEL_PROVIDER)
+    provider: freellmapi
+    model: auto
+
+# Optional: share Desktop skills with the headless profile without duplicating files
+- id: skill-filesystem
+  name: "@deepseek-ai/dsh-skill-filesystem"
+  config:
+    customSkillDirs:
+      - "~/.dsh/profiles/desktop/skills"

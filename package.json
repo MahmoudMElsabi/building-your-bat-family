@@ -1,0 +1,25 @@
+{
+  "name": "antigravity-local-ai-workers",
+  "version": "1.0.0",
+  "description": "Global Antigravity MCP plugin connecting Antigravity as a Project Manager to locally installed Claude Code and DeepSeek Harness CLIs.",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "start": "node server/index.mjs",
+    "test": "node tests/verify_mcp.mjs --offline",
+    "test:live": "node tests/verify_mcp.mjs"
+  },
+  "keywords": [
+    "antigravity",
+    "mcp",
+    "claude-code",
+    "deepseek-harness",
+    "freellmapi",
+    "ollama",
+    "multi-agent",
+    "sub-agents"
+  ]
+}

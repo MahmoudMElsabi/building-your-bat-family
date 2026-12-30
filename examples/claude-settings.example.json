@@ -1,0 +1,8 @@
+{
+  "env": {
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:31415",
+    "ANTHROPIC_AUTH_TOKEN": "YOUR_LOCAL_ROUTER_API_KEY",
+    "ANTHROPIC_MODEL": "auto",
+    "ANTHROPIC_SMALL_FAST_MODEL": "auto"
+  }
+}

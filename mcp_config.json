@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "workers": {
+      "command": "node",
+      "args": [
+        "server/index.mjs"
+      ]
+    }
+  }
+}
